@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>排障复盘：airvoice relay 连不上</title>
+  <meta name="description" content="TUN 模式把国内 relay 域名路由进了代理，且 DNS 解析到失效 IP；附下次避坑 checklist。">
+  <meta property="og:title" content="排障复盘：airvoice relay 连不上">
+  <meta property="og:description" content="TUN 模式把国内 relay 域名路由进了代理，且 DNS 解析到失效 IP；附下次避坑 checklist。">
+  <link rel="stylesheet" href="../../assets/share.css">
+  <script src="../../assets/share.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <header class="meta">
+      <h1>排障复盘：airvoice relay 连不上</h1>
+      <p><time datetime="2026-12-01">2026-12-01</time> <span class="tag">postmortem</span> <span class="tag">clash</span> <span class="tag">network</span> </p>
+      <p class="lede">TUN 模式把国内 relay 域名路由进了代理，且 DNS 解析到失效 IP；附下次避坑 checklist。</p>
+    </header>
+
+    <h1>排障复盘：airvoice 连不上 relay 服务器</h1>
+<h2>一句话结论</h2>
+<p>relay 服务器本身没问题，是 Clash Verge 的 TUN 模式把 relay 域名路由到了代理节点；而该 relay 是国内服务器，走代理反而超时。改成<strong>直连 + 固定正确 IP</strong> 后恢复。</p>
+<h2>根因（两层）</h2>
+<ol>
+<li>relay 域名（<code>.cc</code> 后缀）没命中&quot;国内直连&quot;规则，落进兜底规则走了代理节点。</li>
+<li>改直连后仍然失败：内核 DNS 把 relay 域名解析到了一个失效 IP，需要用 hosts 固定到正确 IP。</li>
+</ol>
+<h2>修复（都放在&quot;自定义/扩展配置&quot;，订阅更新不会冲掉）</h2>
+<ul>
+<li>自定义规则：<code>DOMAIN-SUFFIX,&lt;relay域名&gt;,DIRECT</code></li>
+<li>全局脚本：<code>hosts</code> 把 relay 域名固定到正确 IP</li>
+</ul>
+<h2>为什么改这么久（检讨）</h2>
+<p>改动本身只有几行，慢在排障路径绕了远路：</p>
+<ol>
+<li><strong>在热重载上绕了大圈。</strong> 想直接调内核 API 热更新，返回&quot;成功&quot;却不生效——因为这台机器是 service 托管内核，API 写配置会被忽略。为此去翻了 service 的 socket、日志、猜它的 IPC 协议，浪费了大量时间。正确做法是：改完自定义配置，直接重启 GUI（或重激活订阅）。</li>
+<li><strong>没有一次到位。</strong> 直连规则生效后，没第一时间怀疑 DNS，多测了几轮才发现是解析到了失效 IP。</li>
+</ol>
+<h2>Show Notes（下次怎么避免）</h2>
+<ol>
+<li>Clash Verge 改规则后：直接重启 GUI / 重激活订阅来生效，别用内核 API 热改（service 托管下不生效）。</li>
+<li>&quot;改直连后还连不上&quot;，八成还要查 DNS 解析：fake-ip 模式下可能解析到错误 IP，用 <code>hosts</code> 固定。</li>
+<li>验证三板斧：
+<ul>
+<li><code>/rules</code> —— 看规则是否命中（目标域 → DIRECT）</li>
+<li><code>/connections</code> —— 看实际链路 chain 是否为 DIRECT</li>
+<li><code>/dns/query</code> —— 看解析出的 IP 是否正确</li>
+</ul>
+</li>
+<li>流程走直路：诊断根因 → 改自定义配置 → 重启 → 验证，不要先去逆向 service IPC。</li>
+</ol>
+
+
+    <footer>shared via <a href="https://jianwwpro.github.io/share/">gh-share</a></footer>
+  </main>
+</body>
+</html>
